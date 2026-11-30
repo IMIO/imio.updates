@@ -81,8 +81,9 @@ class Migration:
         self.slot = "du {} au {}".format(fr_date(at), fr_date(deadline))
 
     def save(self):
-        with open(self.state_path, "w") as stream:
+        with open(self.state_path + ".tmp", "w") as stream:  # a killed run leaves the previous state readable
             json.dump(self.state, stream)
+        os.replace(self.state_path + ".tmp", self.state_path)
 
     def inspect(self):
         """Checks the buildouts and derives what the migration needs."""
@@ -127,9 +128,11 @@ class Migration:
 
     def programs(self, bldt, status=None):
         """Supervisor programs of the buildout (instance1, worker-amqp...), only those in status if given."""
-        out = self.run("supervisorctl", "status").stdout  # exits with 3 when a program isn't running
+        out = self.run("supervisorctl", "status")
+        if out.returncode not in (0, 3):  # 3 when a program isn't running
+            raise Failure("supervisorctl status: {}".format(out.stdout + out.stderr))
         prefix = bldt + "-"
-        return sorted(line.split()[0][len(prefix):] for line in out.splitlines()
+        return sorted(line.split()[0][len(prefix):] for line in out.stdout.splitlines()
                       if line.startswith(prefix) and (status is None or line.split()[1] == status))
 
     def supervisor(self, command, bldt, programs):
@@ -148,10 +151,13 @@ class Migration:
         """The maintenance lock makes Puppet write the programs with autostart=false: stopped, even at reboot."""
         open(os.path.join(BASEDIR, bldt, ".maintenance"), "a").close()
         self.puppet()
+        self.supervisor("stop", bldt, self.programs(bldt))  # also when Puppet didn't apply the lock
         files = glob.glob(os.path.join(SUPERVISOR_CONF, "{}-*.ini".format(bldt)))
         if not files or any(re.search(r"^autostart=true$", read(path), re.M) for path in files):
             raise Failure("Puppet didn't apply the lock of {}".format(bldt))
-        self.supervisor("stop", bldt, self.programs(bldt))
+        running = self.programs(bldt, "RUNNING")
+        if running:
+            raise Failure("{} still running: {}".format(bldt, ", ".join(running)))
 
     def banner(self, bldt, delete, add=None):
         args = []
@@ -264,17 +270,23 @@ class Migration:
             return msg + ". Still on 3.0: take it out of the switch MR before T0."
         if step == "solr_sync":
             return msg + ". Open on 3.1, searches on the catalog: rerun the Solr sync."
+        for action in (lambda: self.lock(self.new), self.failure_banner):  # each one even if the other fails
+            try:
+                action()
+            except Exception as exc:  # report the original failure anyway
+                msg += " (and while closing: {})".format(exc)
+        return msg + ". Closed: roll back with `docs31-mrs.py rollback {}`.".format(self.client)
+
+    def failure_banner(self):
+        """Shown on 3.0 once the rollback reopens it."""
+        text = ("La mise à jour d’iA·Docs prévue {} n’a pas pu aboutir. L’application reste disponible dans sa "
+                "version actuelle ; la mise à jour sera reprogrammée.".format(self.slot))
+        self.supervisor("start", self.old, ["zeoserver"])
         try:
-            self.lock(self.new)
-            self.supervisor("start", self.old, ["zeoserver"])
-            text = ("La mise à jour d’iA·Docs prévue {} n’a pas pu aboutir. L’application reste disponible dans sa "
-                    "version actuelle ; la mise à jour sera reprogrammée.".format(self.slot))
             self.banner(self.old, ["maintenance-planned"],
                         ("maintenance-failed", text, self.deadline.replace(hour=23, minute=59)))
+        finally:
             self.supervisor("stop", self.old, ["zeoserver"])
-        except Exception as exc:  # report the original failure anyway
-            msg += " (and while closing: {})".format(exc)
-        return msg + ". Closed: roll back with `docs31-mrs.py rollback {}`.".format(self.client)
 
     def describe(self):
         log("{} -> {}, {} (Solr: {})".format(self.old, self.new, self.slot, self.solr and "yes" or "no"))
@@ -299,10 +311,10 @@ class Migration:
             log("STEP {}".format(step))
             try:
                 getattr(self, step)()
+                self.state["done"].append(step)
+                self.save()
             except Exception as exc:
                 return self.failed(step, exc)
-            self.state["done"].append(step)
-            self.save()
         warnings = self.state["warnings"] and " Warnings: {}.".format("; ".join(self.state["warnings"])) or ""
         return "{}: migrated to 3.1, reopened at {}.{}".format(self.client, self.state["reopened"], warnings)
 

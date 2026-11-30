@@ -117,7 +117,9 @@ Steps: ``maintenance-planned`` banner on 3.0, lock of 3.1, copy ahead, wait for 
 changed, migration parts (``a`` and ``x`` only on Solr sites, whose searches then go to the catalog), reopening on 3.1
 once Puppet has applied the switch MR, Solr sync (``y``) and search routing restored on Solr sites.
 Each finished step is kept in ``migrate_client.json`` in the 3.1 buildout: run it again to resume.
-On a failure after T0, 3.1 stays stopped and locked and 3.0 shows the ``maintenance-failed`` banner until the rollback.
+On a failure after T0, 3.1 stays stopped and locked and 3.0 shows the ``maintenance-failed`` banner once rolled back.
+The Solr sync runs on the open 3.1 site: if it fails, the site stays open with its searches on the catalog;
+run the command again to retry it.
 The result is posted to Mattermost.
 
 inst_infos.py script

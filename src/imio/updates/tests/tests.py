@@ -203,7 +203,9 @@ class TestMigrateClient(unittest.TestCase):
 
         def run(*cmd, **kwargs):
             calls.append(" ".join(cmd))
-            return subprocess.CompletedProcess(cmd, 3, status if cmd == ("supervisorctl", "status") else "", "")
+            stopped = any(call.startswith("supervisorctl stop") for call in calls)
+            out = status.replace("RUNNING", "STOPPED") if stopped else status
+            return subprocess.CompletedProcess(cmd, 3, out if cmd == ("supervisorctl", "status") else "", "")
 
         conf = tempfile.mkdtemp()
         os.makedirs(os.path.join(self.basedir, "chimay_docs_30"))
@@ -214,6 +216,7 @@ class TestMigrateClient(unittest.TestCase):
                 with open(os.path.join(conf, "chimay_docs_30-{}.ini".format(program)), "w") as fh:
                     fh.write("[program:chimay_docs_30-{}]\nautostart={}\n".format(program, autostart))
             self.assertRaisesRegex(Failure, "didn't apply the lock", self.mig.lock, "chimay_docs_30")
+            self.assertIn("supervisorctl stop chimay_docs_30-instance1 chimay_docs_30-worker-amqp", calls)
             self.assertTrue(os.path.exists(os.path.join(self.basedir, "chimay_docs_30/.maintenance")))
             with open(os.path.join(conf, "chimay_docs_30-worker-amqp.ini"), "w") as fh:
                 fh.write("[program:chimay_docs_30-worker-amqp]\nautostart=false\n")
@@ -244,7 +247,7 @@ class TestMigrateClient(unittest.TestCase):
         calls = []
 
         def step(name, error=None):
-            def run():
+            def run(*args, **kwargs):
                 calls.append(name)
                 if error:
                     raise Failure(error)
@@ -279,6 +282,13 @@ class TestMigrateClient(unittest.TestCase):
         self.assertIn("roll back", result)
         self.assertEqual(calls, ["migrate", "lock chimay_docs_31", "start chimay_docs_30",
                                  "banner chimay_docs_30 maintenance-failed", "stop chimay_docs_30"])
+        # each closing action even if the other fails, and 3.0's zeoserver stopped again
+        calls[:] = []
+        self.mig.lock = step("lock", "Puppet didn't apply the lock")
+        self.mig.banner = step("banner", "update_instances didn't find chimay_docs_30")
+        result = self.mig()
+        self.assertEqual(result.count("while closing"), 2)
+        self.assertEqual(calls, ["migrate", "lock", "start chimay_docs_30", "banner", "stop chimay_docs_30"])
 
 
 if __name__ == "__main__":
