@@ -104,6 +104,22 @@ Helper methods
 * setup_logger: with "bin/instance run", level is 30 (warn). Useful to set it to 20 (info) or 10 (debug)
 * setup_app: get admin user, set request
 
+migrate_client script
+---------------------
+
+Migrates in place an iA.Docs client from its ``CLIENT_docs_30`` buildout to its ``CLIENT_docs_31`` one (DMS-1249).
+Without ``-d``, it only shows what it found (Solr, upgrade step, parts, programs running on 3.0) and the steps left.
+Launch it during the day, once Puppet has built ``CLIENT_docs_31`` (prepare MR merged):
+
+* nohup setsid bin/migrate_client chimay --at "2026-12-04 20:00" --deadline "2026-12-07 07:00" -post HOOK -d >>/srv/instances/chimay_docs_31/migrate_client.log 2>&1 &
+
+Steps: ``maintenance-planned`` banner on 3.0, lock of 3.1, copy ahead, wait for T0, lock and stop 3.0, copy of what
+changed, migration parts (``a`` and ``x`` only on Solr sites, whose searches then go to the catalog), reopening on 3.1
+once Puppet has applied the switch MR, Solr sync (``y``) and search routing restored on Solr sites.
+Each finished step is kept in ``migrate_client.json`` in the 3.1 buildout: run it again to resume.
+On a failure after T0, 3.1 stays stopped and locked and 3.0 shows the ``maintenance-failed`` banner until the rollback.
+The result is posted to Mattermost.
+
 inst_infos.py script
 --------------------
 

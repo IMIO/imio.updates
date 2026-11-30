@@ -133,14 +133,23 @@ def message():
     transaction.commit()
 
 
+def solr_required():
+    """Sets the indexes a query needs to go to Solr: with an index no query uses, every search goes to the catalog."""
+    names = [name.decode("utf8") if isinstance(name, bytes) else name for name in sys.argv[4:]]
+    obj.portal_registry["collective.solr.required"] = names  # noqa
+    verbose("collective.solr.required set to %s" % names)
+    transaction.commit()
+
+
 info = [
     "You can pass following parameters (with the first one always script number):",
     "step: run profile step",
     "upgrade: run profile upgrade",
     "auth: enable/disable authentication plugins",
     "message",
+    "solr_required: set the indexes sending a query to Solr",
 ]
-scripts = {"step": run_step, "upgrade": run_upgrade, "auth": auth, "message": message}
+scripts = {"step": run_step, "upgrade": run_upgrade, "auth": auth, "message": message, "solr_required": solr_required}
 
 if len(sys.argv) < 4 or sys.argv[3] not in scripts:
     error("Bad script parameter")
