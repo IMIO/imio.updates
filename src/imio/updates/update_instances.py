@@ -859,8 +859,11 @@ def main():
         buildouts[bldt]["port"] = get_instance_port(path)
 
         verbose(append(messages, "Buildout %s    (%s)" % (path, get_git_tag(path))))
-        if ns.check and not check_buildout(path, ns.check, buildout):
-            continue
+        if ns.check:
+            if not check_buildout(path, ns.check, buildout):
+                continue
+            what = "on tag '{}'{}".format(ns.check, "" if buildout else " and puppet buildout ok")
+            verbose("=> {}: {}".format("Checked" if doit else "Will be checked", what))
         if "f" in restart:
             fatals = [p for p, st in buildouts[bldt]["spv"] if st in ("FATAL", "EXITED")]
             if fatals:
