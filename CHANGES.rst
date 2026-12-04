@@ -33,6 +33,8 @@ Changelog
   [sgeulette]
 - Added IU_RUN1 env var when doing first call
   [sgeulette]
+- Added `migrate_client` script, migrating in place an iA.Docs client from 3.0 to 3.1, and `solr_required` function (DMS-1249).
+  [chris-adam]
 
 0.2 (2022-02-12)
 ----------------

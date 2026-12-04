@@ -46,6 +46,7 @@ setup(name='imio.updates',
       entry_points={
           'console_scripts': [
               'update_instances = imio.updates.update_instances:main',
+              'migrate_client = imio.updates.migrate_client:main',
           ]
       },
       )
